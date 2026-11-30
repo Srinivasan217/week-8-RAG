@@ -5,6 +5,7 @@ from tools.tool_registry import (
     calculate,
     draft_email,
     update_crm,
+    query_sales_by_region,
     TOOL_SCHEMAS,
     TOOL_REGISTRY,
 )
@@ -75,13 +76,13 @@ def test_update_crm_invalid_status():
     assert "error" in result
 
 
-def test_tool_registry_has_five_tools():
-    assert len(TOOL_REGISTRY) == 5
+def test_tool_registry_has_six_tools():
+    assert len(TOOL_REGISTRY) == 6
     assert "update_crm" in TOOL_REGISTRY
 
 
-def test_tool_schemas_have_five_tools():
-    assert len(TOOL_SCHEMAS) == 5
+def test_tool_schemas_have_six_tools():
+    assert len(TOOL_SCHEMAS) == 6
 
 
 def test_unknown_tool():
@@ -124,3 +125,4 @@ def test_safe_kb_document_still_returns():
         "Annual leave allowance is 20 days." in item
         for item in result["results"]
     )
+

@@ -26,4 +26,7 @@ def test_unknown_tool_risk():
 
 
 def test_risk_registry_contains_expected_tools():
-    assert len(RISK_LEVELS) == 5
+    assert len(RISK_LEVELS) == 6
+
+def test_regional_sales_query_is_read():
+    assert get_risk_level("query_sales_by_region") == "READ"

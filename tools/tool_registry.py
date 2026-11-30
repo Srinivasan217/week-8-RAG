@@ -276,3 +276,59 @@ def execute_tool(tool_name: str, arguments: dict):
 
     except Exception as exc:
         return {"error": str(exc)}
+
+# Regional sales demonstration data
+def query_sales_by_region():
+    initialize_sales_db()
+
+    with sqlite3.connect(DB_PATH) as conn:
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS regional_sales (
+                region TEXT PRIMARY KEY,
+                amount REAL NOT NULL
+            )
+        """)
+
+        sample_data = [
+            ("Bangalore", 150000),
+            ("Chennai", 190000),
+            ("Delhi", 160000),
+            ("Mumbai", 120000),
+        ]
+
+        conn.executemany(
+            "INSERT OR IGNORE INTO regional_sales (region, amount) VALUES (?, ?)",
+            sample_data
+        )
+
+        records = conn.execute(
+            "SELECT region, amount FROM regional_sales ORDER BY region"
+        ).fetchall()
+
+    regions = [
+        {"region": region, "sales": amount}
+        for region, amount in records
+    ]
+
+    return {
+        "data_type": "sample demonstration data",
+        "regions": regions,
+        "total_sales": sum(item["sales"] for item in regions),
+        "currency": "INR",
+    }
+
+
+# Register regional sales tool
+TOOL_SCHEMAS.append({
+    "name": "query_sales_by_region",
+    "description": "Get regional sales totals from sample demonstration data. Do not present sample figures as actual company sales.",
+    "parameters": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": False,
+    },
+})
+
+TOOL_REGISTRY["query_sales_by_region"] = query_sales_by_region
+

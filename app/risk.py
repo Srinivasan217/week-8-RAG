@@ -2,6 +2,7 @@
 
 RISK_LEVELS = {
     "query_sales": "READ",
+    "query_sales_by_region": "READ",
     "search_kb": "READ",
     "calculate": "READ",
     "draft_email": "SEND_DELETE",

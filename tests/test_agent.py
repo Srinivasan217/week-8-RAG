@@ -1,7 +1,31 @@
+
+import app.agent as agent_module
 from app.agent import run_agent
 
 
-def test_agent_calls_tool_and_finishes():
+def setup_fake_memory(monkeypatch):
+    """Prevent tests from calling the real NVIDIA embedding API."""
+    monkeypatch.setattr(
+        agent_module,
+        "search_similar_facts",
+        lambda query, limit=3: [],
+    )
+
+    monkeypatch.setattr(
+        agent_module,
+        "save_fact",
+        lambda fact, category="general": {
+            "status": "saved",
+            "id": 1,
+            "fact": fact,
+            "category": category,
+        },
+    )
+
+
+def test_agent_calls_tool_and_finishes(monkeypatch):
+    setup_fake_memory(monkeypatch)
+
     decisions = [
         {
             "thought": "I need the March sales data.",
@@ -24,7 +48,9 @@ def test_agent_calls_tool_and_finishes():
     assert len(result["steps"]) == 2
 
 
-def test_agent_stops_at_iteration_limit():
+def test_agent_stops_at_iteration_limit(monkeypatch):
+    setup_fake_memory(monkeypatch)
+
     def mock_planner(messages):
         return {
             "thought": "I will search the leave policy.",
@@ -42,7 +68,9 @@ def test_agent_stops_at_iteration_limit():
     assert len(result["steps"]) == 15
 
 
-def test_agent_handles_invalid_json():
+def test_agent_handles_invalid_json(monkeypatch):
+    setup_fake_memory(monkeypatch)
+
     def mock_planner(messages):
         return "This is not JSON"
 
@@ -51,7 +79,9 @@ def test_agent_handles_invalid_json():
     assert result["status"] == "invalid_response"
 
 
-def test_agent_blocks_off_topic_input():
+def test_agent_blocks_off_topic_input(monkeypatch):
+    setup_fake_memory(monkeypatch)
+
     def mock_planner(messages):
         raise AssertionError("Planner should not be called.")
 
@@ -60,7 +90,9 @@ def test_agent_blocks_off_topic_input():
     assert result["status"] == "blocked"
 
 
-def test_agent_masks_email_before_planner():
+def test_agent_masks_email_before_planner(monkeypatch):
+    setup_fake_memory(monkeypatch)
+
     def mock_planner(messages):
         text = str(messages)
 
@@ -80,7 +112,9 @@ def test_agent_masks_email_before_planner():
     assert result["status"] == "completed"
 
 
-def test_agent_blocks_unsafe_final_output():
+def test_agent_blocks_unsafe_final_output(monkeypatch):
+    setup_fake_memory(monkeypatch)
+
     def mock_planner(messages):
         return {
             "thought": "Returning a test response.",
@@ -92,22 +126,29 @@ def test_agent_blocks_unsafe_final_output():
     assert result["status"] == "blocked"
 
 
-
 def test_agent_includes_long_term_memory(monkeypatch):
-    def mock_search_facts(keyword):
-        if keyword.lower() == "sales":
-            return [
-                {
-                    "id": 1,
-                    "fact": "Monthly sales reports are prepared on the first day.",
-                    "category": "business",
-                }
-            ]
-        return []
+    monkeypatch.setattr(
+        agent_module,
+        "search_similar_facts",
+        lambda query, limit=3: [
+            {
+                "id": 1,
+                "fact": "Monthly sales reports are prepared on the first day.",
+                "category": "business",
+                "similarity": 0.95,
+            }
+        ],
+    )
 
     monkeypatch.setattr(
-        "app.agent.search_facts",
-        mock_search_facts,
+        agent_module,
+        "save_fact",
+        lambda fact, category="general": {
+            "status": "saved",
+            "id": 2,
+            "fact": fact,
+            "category": category,
+        },
     )
 
     def mock_planner(messages):

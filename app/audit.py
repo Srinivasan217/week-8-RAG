@@ -25,12 +25,12 @@ def initialize_audit_db():
     with get_connection() as conn:
         conn.execute("""
             CREATE TABLE IF NOT EXISTS agent_runs (
-                run_id TEXT PRIMARY KEY,
-                goal TEXT NOT NULL,
-                status TEXT NOT NULL DEFAULT 'running',
-                total_tokens INTEGER NOT NULL DEFAULT 0,
-                started_at TEXT NOT NULL,
-                completed_at TEXT
+               run_id TEXT PRIMARY KEY,
+               goal TEXT NOT NULL,
+               status TEXT NOT NULL DEFAULT 'running',
+               total_tokens INTEGER NOT NULL DEFAULT 0,
+               started_at TEXT NOT NULL,
+               completed_at TEXT
             )
         """)
 
@@ -58,7 +58,31 @@ def initialize_audit_db():
                 decision TEXT NOT NULL
             )
         """)
+            # Add cost-tracking columns to existing databases.
+        columns = [
+            row["name"]
+            for row in conn.execute(
+                "PRAGMA table_info(agent_runs)"
+            ).fetchall()
+        ]
 
+        if "input_tokens" not in columns:
+            conn.execute("""
+                ALTER TABLE agent_runs
+                ADD COLUMN input_tokens INTEGER NOT NULL DEFAULT 0
+            """)
+
+        if "output_tokens" not in columns:
+            conn.execute("""
+                ALTER TABLE agent_runs
+                ADD COLUMN output_tokens INTEGER NOT NULL DEFAULT 0
+            """)
+
+        if "estimated_cost" not in columns:
+            conn.execute("""
+                ALTER TABLE agent_runs
+                ADD COLUMN estimated_cost REAL NOT NULL DEFAULT 0
+            """)
 
 def create_run(run_id, goal):
     """Create a record when an agent run starts."""
@@ -82,8 +106,16 @@ def create_run(run_id, goal):
     return run_id
 
 
-def update_run(run_id, status=None, total_tokens=None):
-    """Update the status and token usage of an agent run."""
+
+def update_run(
+    run_id,
+    status=None,
+    total_tokens=None,
+    input_tokens=None,
+    output_tokens=None,
+    estimated_cost=None,
+):
+    """Update run status, token usage, and estimated cost."""
 
     initialize_audit_db()
 
@@ -103,6 +135,18 @@ def update_run(run_id, status=None, total_tokens=None):
     if total_tokens is not None:
         updates.append("total_tokens = ?")
         values.append(total_tokens)
+
+    if input_tokens is not None:
+        updates.append("input_tokens = ?")
+        values.append(input_tokens)
+
+    if output_tokens is not None:
+        updates.append("output_tokens = ?")
+        values.append(output_tokens)
+
+    if estimated_cost is not None:
+        updates.append("estimated_cost = ?")
+        values.append(estimated_cost)
 
     if not updates:
         return False
@@ -283,3 +327,182 @@ def get_guard_decisions():
         ).fetchall()
 
         return [dict(row) for row in rows]
+
+def get_usage_stats():
+    """Retrieve run, token, and estimated cost usage."""
+
+    initialize_audit_db()
+
+    now = datetime.now(timezone.utc)
+    one_hour_ago = now.timestamp() - 3600
+
+    today_start = now.replace(
+        hour=0,
+        minute=0,
+        second=0,
+        microsecond=0,
+    ).isoformat()
+
+    with get_connection() as conn:
+        runs = conn.execute(
+            """
+            SELECT
+                started_at,
+                total_tokens,
+                input_tokens,
+                output_tokens,
+                estimated_cost
+            FROM agent_runs
+            """
+        ).fetchall()
+
+    stats = {
+        "hourly_runs": 0,
+        "hourly_tokens": 0,
+        "hourly_input_tokens": 0,
+        "hourly_output_tokens": 0,
+        "hourly_estimated_cost": 0.0,
+        "daily_runs": 0,
+        "daily_tokens": 0,
+        "daily_input_tokens": 0,
+        "daily_output_tokens": 0,
+        "daily_estimated_cost": 0.0,
+    }
+
+    for run in runs:
+        started_at = run["started_at"]
+        run_time = datetime.fromisoformat(started_at)
+
+        tokens = run["total_tokens"] or 0
+        input_tokens = run["input_tokens"] or 0
+        output_tokens = run["output_tokens"] or 0
+        cost = run["estimated_cost"] or 0.0
+
+        if run_time.timestamp() >= one_hour_ago:
+            stats["hourly_runs"] += 1
+            stats["hourly_tokens"] += tokens
+            stats["hourly_input_tokens"] += input_tokens
+            stats["hourly_output_tokens"] += output_tokens
+            stats["hourly_estimated_cost"] += cost
+
+        if started_at >= today_start:
+            stats["daily_runs"] += 1
+            stats["daily_tokens"] += tokens
+            stats["daily_input_tokens"] += input_tokens
+            stats["daily_output_tokens"] += output_tokens
+            stats["daily_estimated_cost"] += cost
+
+    stats["hourly_estimated_cost"] = round(
+        stats["hourly_estimated_cost"], 10
+    )
+
+    stats["daily_estimated_cost"] = round(
+        stats["daily_estimated_cost"], 10
+    )
+
+    return stats
+
+
+def check_hourly_run_limit(user_id, max_runs=5):
+    """Check and record API runs separately for each user."""
+
+    if not user_id or not str(user_id).strip():
+        raise ValueError("A valid user_id is required.")
+
+    user_id = str(user_id).strip()
+
+    initialize_audit_db()
+
+    with get_connection() as conn:
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS api_run_limits (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id TEXT NOT NULL DEFAULT 'anonymous',
+                timestamp TEXT NOT NULL
+            )
+        """)
+
+        # Add user_id to an older version of the table if needed.
+        columns = [
+            row["name"]
+            for row in conn.execute(
+                "PRAGMA table_info(api_run_limits)"
+            ).fetchall()
+        ]
+
+        if "user_id" not in columns:
+            conn.execute("""
+                ALTER TABLE api_run_limits
+                ADD COLUMN user_id TEXT NOT NULL DEFAULT 'anonymous'
+            """)
+
+        # Prevent two simultaneous requests from exceeding the limit.
+        conn.execute("BEGIN IMMEDIATE")
+
+        now = datetime.now(timezone.utc)
+        one_hour_ago = now.timestamp() - 3600
+
+        rows = conn.execute(
+            """
+            SELECT timestamp
+            FROM api_run_limits
+            WHERE user_id = ?
+            """,
+            (user_id,),
+        ).fetchall()
+
+        recent_runs = [
+            row["timestamp"]
+            for row in rows
+            if datetime.fromisoformat(
+                row["timestamp"]
+            ).timestamp() >= one_hour_ago
+        ]
+
+        if len(recent_runs) >= max_runs:
+            return False
+
+        conn.execute(
+            """
+            INSERT INTO api_run_limits (user_id, timestamp)
+            VALUES (?, ?)
+            """,
+            (user_id, now.isoformat()),
+        )
+
+        return True
+
+
+def get_user_hourly_run_count(user_id):
+    """Return the number of API runs by one user in the last hour."""
+
+    if not user_id or not str(user_id).strip():
+        raise ValueError("A valid user_id is required.")
+
+    user_id = str(user_id).strip()
+
+    initialize_audit_db()
+
+    one_hour_ago = (
+        datetime.now(timezone.utc).timestamp() - 3600
+    )
+
+    with get_connection() as conn:
+        rows = conn.execute(
+            """
+            SELECT timestamp
+            FROM api_run_limits
+            WHERE user_id = ?
+            """,
+            (user_id,),
+        ).fetchall()
+
+    recent_runs = [
+        row["timestamp"]
+        for row in rows
+        if datetime.fromisoformat(
+            row["timestamp"]
+        ).timestamp() >= one_hour_ago
+    ]
+
+    return len(recent_runs)    
