@@ -1,5 +1,5 @@
-
-import { useEffect, useRef, useState } from "react";
+﻿
+import React, { useEffect, useRef, useState } from "react";
 
 const API_URL = "http://127.0.0.1:8000";
 
@@ -477,7 +477,7 @@ function App() {
       <aside className={`sidebar ${mobileNav ? "open" : ""}`}>
         <div className="brand">
           <div className="brand-mark">
-            <span>O</span>
+            <span>✦</span>
           </div>
 
           <div>
@@ -953,3 +953,5 @@ function App() {
 }
 
 export default App;
+
+
