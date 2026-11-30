@@ -9,3 +9,5 @@ __pycache__/
 htmlcov/
 ui/node_modules/
 ui/dist/
+
+memory/*.db

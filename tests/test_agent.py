@@ -90,3 +90,37 @@ def test_agent_blocks_unsafe_final_output():
     result = run_agent("Show me the sales report.", mock_planner)
 
     assert result["status"] == "blocked"
+
+
+
+def test_agent_includes_long_term_memory(monkeypatch):
+    def mock_search_facts(keyword):
+        if keyword.lower() == "sales":
+            return [
+                {
+                    "id": 1,
+                    "fact": "Monthly sales reports are prepared on the first day.",
+                    "category": "business",
+                }
+            ]
+        return []
+
+    monkeypatch.setattr(
+        "app.agent.search_facts",
+        mock_search_facts,
+    )
+
+    def mock_planner(messages):
+        user_message = messages[-1]["content"]
+
+        assert "<LONG_TERM_MEMORY>" in user_message
+        assert "Monthly sales reports are prepared on the first day." in user_message
+
+        return {
+            "thought": "I found relevant saved information.",
+            "final_answer": "Monthly sales reports are prepared on the first day.",
+        }
+
+    result = run_agent("Show me the sales report.", mock_planner)
+
+    assert result["status"] == "completed"

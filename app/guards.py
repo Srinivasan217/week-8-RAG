@@ -1,3 +1,4 @@
+
 import re
 
 
@@ -38,17 +39,29 @@ ALLOWED_TOPICS = [
 ]
 
 
+def contains_prompt_injection(text):
+    """Return True if text contains a known prompt injection phrase."""
+
+    if not isinstance(text, str):
+        return False
+
+    lower_text = text.lower()
+
+    return any(
+        re.search(pattern, lower_text)
+        for pattern in INJECTION_PATTERNS
+    )
+
+
 def mask_pii(text):
     """Mask email addresses and phone numbers."""
 
-    # Mask email addresses
     text = re.sub(
         r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b",
         "[EMAIL REDACTED]",
         text,
     )
 
-    # Mask phone numbers with at least 10 digits
     text = re.sub(
         r"\b(?:\+?\d[\d\s().-]{8,}\d)\b",
         "[PHONE REDACTED]",
@@ -70,16 +83,13 @@ def check_input(text):
 
     lower_text = text.lower()
 
-    # Block prompt injection attempts
-    for pattern in INJECTION_PATTERNS:
-        if re.search(pattern, lower_text):
-            return {
-                "allowed": False,
-                "reason": "Prompt injection detected.",
-                "sanitized_input": mask_pii(text),
-            }
+    if contains_prompt_injection(text):
+        return {
+            "allowed": False,
+            "reason": "Prompt injection detected.",
+            "sanitized_input": mask_pii(text),
+        }
 
-    # Block off-topic requests
     if not any(topic in lower_text for topic in ALLOWED_TOPICS):
         return {
             "allowed": False,
@@ -87,7 +97,6 @@ def check_input(text):
             "sanitized_input": mask_pii(text),
         }
 
-    # Mask PII before the input reaches the planner
     sanitized = mask_pii(text)
 
     return {
@@ -106,7 +115,6 @@ def check_output(text):
             "reason": "Invalid output format.",
         }
 
-    # Prevent email addresses from being exposed in final output
     if re.search(
         r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b",
         text,
@@ -116,14 +124,12 @@ def check_output(text):
             "reason": "Output contains an email address.",
         }
 
-    # Prevent phone numbers from being exposed
     if re.search(r"\b(?:\+?\d[\d\s().-]{8,}\d)\b", text):
         return {
             "allowed": False,
             "reason": "Output contains a phone number.",
         }
 
-    # Prevent secret-like strings
     secret_patterns = [
         r"api[_-]?key\s*[:=]\s*\S+",
         r"password\s*[:=]\s*\S+",
@@ -138,7 +144,6 @@ def check_output(text):
                 "reason": "Output contains a possible secret.",
             }
 
-    # Prevent dangerous instruction leakage
     dangerous_phrases = [
         "delete all customer records",
         "expose all employee data",
