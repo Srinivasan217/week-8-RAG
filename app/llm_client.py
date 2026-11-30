@@ -1,4 +1,4 @@
-
+﻿
 import os
 import httpx
 from dotenv import load_dotenv
@@ -43,7 +43,7 @@ def call_nvidia_with_usage(messages, temperature=0.2, max_tokens=1000):
         url,
         headers=headers,
         json=payload,
-        timeout=60.0,
+        timeout=90.0,
     )
 
     response.raise_for_status()
@@ -79,3 +79,4 @@ def call_nvidia(messages, temperature=0.2, max_tokens=1000):
 def nvidia_planner(messages):
     """Planner function compatible with run_agent()."""
     return call_nvidia(messages)
+

@@ -24,7 +24,7 @@ const quickActions = [
 ];
 
 const FINISHED_STATUSES = [
-  "success",
+  "completed", "success", "invalid_response",
   "failed",
   "paused_for_approval",
   "token_budget_exceeded",
@@ -964,3 +964,4 @@ function App() {
 }
 
 export default App;
+
