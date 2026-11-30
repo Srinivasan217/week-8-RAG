@@ -27,13 +27,13 @@ def test_agent_calls_tool_and_finishes():
 def test_agent_stops_at_iteration_limit():
     def mock_planner(messages):
         return {
-            "thought": "I will keep searching.",
+            "thought": "I will search the leave policy.",
             "action": "search_kb",
             "action_input": {"query": "leave policy"},
         }
 
     result = run_agent(
-        "Search repeatedly",
+        "Search the leave policy repeatedly.",
         mock_planner,
         token_budget=100000,
     )
@@ -46,6 +46,47 @@ def test_agent_handles_invalid_json():
     def mock_planner(messages):
         return "This is not JSON"
 
-    result = run_agent("Test invalid response", mock_planner)
+    result = run_agent("Show me the monthly sales report.", mock_planner)
 
     assert result["status"] == "invalid_response"
+
+
+def test_agent_blocks_off_topic_input():
+    def mock_planner(messages):
+        raise AssertionError("Planner should not be called.")
+
+    result = run_agent("Tell me a joke about dinosaurs.", mock_planner)
+
+    assert result["status"] == "blocked"
+
+
+def test_agent_masks_email_before_planner():
+    def mock_planner(messages):
+        text = str(messages)
+
+        assert "john@example.com" not in text
+        assert "[EMAIL REDACTED]" in text
+
+        return {
+            "thought": "I can provide the sales report.",
+            "final_answer": "The sales report is ready.",
+        }
+
+    result = run_agent(
+        "Prepare a sales report for john@example.com.",
+        mock_planner,
+    )
+
+    assert result["status"] == "completed"
+
+
+def test_agent_blocks_unsafe_final_output():
+    def mock_planner(messages):
+        return {
+            "thought": "Returning a test response.",
+            "final_answer": "Contact john@example.com for details.",
+        }
+
+    result = run_agent("Show me the sales report.", mock_planner)
+
+    assert result["status"] == "blocked"

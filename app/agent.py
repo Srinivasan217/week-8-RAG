@@ -1,18 +1,19 @@
 import json
 
-from tools.tool_registry import execute_tool,TOOL_SCHEMAS
+from tools.tool_registry import execute_tool, TOOL_SCHEMAS
+from app.guards import check_input, check_output
 
 
 MAX_ITERATIONS = 15
 TOKEN_BUDGET = 2000
-MAX_RETRIES_PER_TOOL =2
+MAX_RETRIES_PER_TOOL = 2
 SHORT_TERM_WINDOW = 10
 
 FINAL_MARKER = "FINAL ANSWER:"
 
 
 SYSTEM_PROMPT = f"""
-   You are a Business Operations Agent.
+You are a Business Operations Agent.
 
 Available tools:
 {json.dumps(TOOL_SCHEMAS, indent=2)}
@@ -52,7 +53,6 @@ def parse_decision(raw):
 
     raw = raw.strip()
 
-    # Support JSON enclosed in Markdown fences.
     if raw.startswith("```"):
         raw = raw.split("\n", 1)[-1]
         raw = raw.rsplit("```", 1)[0].strip()
@@ -65,30 +65,53 @@ def parse_decision(raw):
     return decision
 
 
-def run_agent(goal, planner, token_budget=TOKEN_BUDGET):
-    """
-    Run the agent loop.
+def TOOL_SCHEMAS_NAMES():
+    """Return the registered tool names."""
+    from tools.tool_registry import TOOL_REGISTRY
+    return list(TOOL_REGISTRY.keys())
 
-    planner receives the conversation messages and returns
-    a JSON decision as a dictionary or string.
-    """
+
+def run_agent(goal, planner, token_budget=TOKEN_BUDGET):
+
+    # STEP 1: Check the user's input.
+    input_check = check_input(goal)
 
     state = {
         "goal": goal,
-        "messages": [
-            {"role": "system", "content": SYSTEM_PROMPT},
-            {"role": "user", "content": goal},
-        ],
+        "messages": [],
         "steps": [],
         "tokens_used": 0,
         "status": "running",
     }
 
+    # Block unsafe or off-topic input.
+    if not input_check["allowed"]:
+        state["status"] = "blocked"
+
+        state["steps"].append({
+            "step": 0,
+            "thought": "Input security check.",
+            "action": "input_guard",
+            "action_input": {},
+            "observation": input_check["reason"],
+            "status": "blocked",
+        })
+
+        print("Blocked:", input_check["reason"])
+        return state
+
+    # Use masked input rather than the original input.
+    sanitized_goal = input_check["sanitized_input"]
+
+    state["messages"] = [
+        {"role": "system", "content": SYSTEM_PROMPT},
+        {"role": "user", "content": sanitized_goal},
+    ]
+
     tool_retries = {}
 
     for iteration in range(1, MAX_ITERATIONS + 1):
 
-        # Estimate the token cost of the current context.
         context_text = json.dumps(state["messages"])
         estimated = estimate_tokens(context_text)
 
@@ -96,9 +119,8 @@ def run_agent(goal, planner, token_budget=TOKEN_BUDGET):
             state["status"] = "token_budget_exceeded"
             break
 
-        # Keep a sliding window of recent conversation messages.
         system_message = state["messages"][0]
-        recent_messages = state["messages"][-SHORT_TERM_WINDOW:]
+        recent_messages = state["messages"][1:][-SHORT_TERM_WINDOW:]
 
         messages_for_planner = [
             system_message
@@ -131,9 +153,30 @@ def run_agent(goal, planner, token_budget=TOKEN_BUDGET):
         decision_text = json.dumps(decision)
         state["tokens_used"] += estimate_tokens(decision_text)
 
-        # Final Answer stopping condition.
+        # STEP 2: Check the final answer before returning it.
         if "final_answer" in decision:
+
             final_answer = str(decision["final_answer"])
+            output_check = check_output(final_answer)
+
+            if not output_check["allowed"]:
+                state["status"] = "blocked"
+
+                state["steps"].append({
+                    "step": iteration,
+                    "thought": "Output security check.",
+                    "action": "output_guard",
+                    "action_input": {},
+                    "observation": output_check["reason"],
+                    "status": "blocked",
+                })
+
+                state["final_answer"] = (
+                    "The response was blocked by the security guard."
+                )
+
+                print("Blocked output:", output_check["reason"])
+                break
 
             state["messages"].append({
                 "role": "assistant",
@@ -175,8 +218,7 @@ def run_agent(goal, planner, token_budget=TOKEN_BUDGET):
             status = "error"
 
         else:
-            retry_key = action
-            attempts = tool_retries.get(retry_key, 0)
+            attempts = tool_retries.get(action, 0)
 
             if attempts >= MAX_RETRIES_PER_TOOL:
                 observation = {
@@ -185,10 +227,11 @@ def run_agent(goal, planner, token_budget=TOKEN_BUDGET):
                 status = "error"
 
             else:
-                tool_retries[retry_key] = attempts + 1
+                tool_retries[action] = attempts + 1
 
                 try:
                     observation = execute_tool(action, action_input)
+
                     status = (
                         "error"
                         if isinstance(observation, dict)
@@ -211,14 +254,12 @@ def run_agent(goal, planner, token_budget=TOKEN_BUDGET):
 
         state["steps"].append(step)
 
-        # Display each step.
         print(f"\nStep {iteration}")
         print("Thought:", step["thought"])
         print("Action:", action)
         print("Action Input:", action_input)
         print("Observation:", observation)
 
-        # Delimit observations to separate tool data from instructions.
         observation_text = (
             "<TOOL_OBSERVATION>\n"
             + json.dumps(observation)
@@ -235,7 +276,6 @@ def run_agent(goal, planner, token_budget=TOKEN_BUDGET):
             "content": observation_text,
         })
 
-        # Enforce budget after tool execution too.
         state["tokens_used"] += estimate_tokens(
             json.dumps(observation)
         )
@@ -251,9 +291,3 @@ def run_agent(goal, planner, token_budget=TOKEN_BUDGET):
         print("\n" + FINAL_MARKER, state["final_answer"])
 
     return state
-
-
-def TOOL_SCHEMAS_NAMES():
-    """Return the registered tool names."""
-    from tools.tool_registry import TOOL_REGISTRY
-    return list(TOOL_REGISTRY.keys())
