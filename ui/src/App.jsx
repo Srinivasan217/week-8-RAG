@@ -627,10 +627,7 @@ function App() {
 
                           {/* Recorded execution steps */}
                           {message.state.steps?.length > 0 && (
-                            <details
-                              className="step-details"
-                              open
-                            >
+                            <details className="step-details" open>
                               <summary>
                                 {message.state.steps.length} recorded
                                 execution step(s)
@@ -639,17 +636,10 @@ function App() {
                               {message.state.steps.map((step, i) => (
                                 <div
                                   className="step"
-                                  key={
-                                    step.step_number ??
-                                    step.step ??
-                                    i
-                                  }
+                                  key={step.step_number ?? step.step ?? i}
                                 >
                                   <span>
-                                    Step{" "}
-                                    {step.step_number ??
-                                      step.step ??
-                                      i + 1}
+                                    {step.step_number ?? step.step ?? i + 1}
                                   </span>
 
                                   <div>
@@ -660,11 +650,44 @@ function App() {
                                     </strong>
 
                                     <small>
-                                      Status:{" "}
+                                      <b>Status:</b>{" "}
                                       {step.status || "Recorded"}
-                                      {" · "}
-                                      Tokens: {step.tokens ?? 0}
                                     </small>
+
+                                    {step.thought && (
+                                      <small>
+                                        <b>Thought:</b> {step.thought}
+                                      </small>
+                                    )}
+
+                                    {step.action_input && (
+                                      <small>
+                                        <b>Action Input:</b>{" "}
+                                        {JSON.stringify(step.action_input)}
+                                      </small>
+                                    )}
+
+                                    {step.observation != null && (
+                                      <small>
+                                        <b>Observation:</b>{" "}
+                                        {typeof step.observation === "string"
+                                          ? step.observation
+                                          : JSON.stringify(step.observation)}
+                                      </small>
+                                    )}
+
+                                    {step.risk_level && (
+                                      <small>
+                                        <b>Risk Level:</b>{" "}
+                                        {step.risk_level}
+                                      </small>
+                                    )}
+
+                                    {step.tokens != null && (
+                                      <small>
+                                        <b>Tokens:</b> {step.tokens}
+                                      </small>
+                                    )}
 
                                     {step.created_at && (
                                       <small>
@@ -692,22 +715,18 @@ function App() {
                                     key={approval.action_id || i}
                                   >
                                     <span>
-                                      {approval.decision ||
-                                        "Recorded"}
+                                      {approval.decision || "Recorded"}
                                     </span>
 
                                     <div>
                                       <strong>
                                         Reviewer:{" "}
-                                        {approval.reviewer ||
-                                          "Unknown"}
+                                        {approval.reviewer || "Unknown"}
                                       </strong>
 
                                       {approval.reviewed_at && (
                                         <small>
-                                          {String(
-                                            approval.reviewed_at
-                                          )}
+                                          {String(approval.reviewed_at)}
                                         </small>
                                       )}
                                     </div>
@@ -718,21 +737,18 @@ function App() {
                           )}
 
                           {/* Safety check history */}
-                          {message.state.guard_decisions?.length >
-                            0 && (
+                          {message.state.guard_decisions?.length > 0 && (
                             <details className="step-details">
                               <summary>
                                 Safety checks (
-                                {message.state.guard_decisions.length}
-                                )
+                                {message.state.guard_decisions.length})
                               </summary>
 
                               {message.state.guard_decisions.map(
                                 (guard, i) => (
                                   <div className="step" key={i}>
                                     <strong>
-                                      {guard.guard_name ||
-                                        "Safety check"}
+                                      {guard.guard_name || "Safety check"}
                                     </strong>
 
                                     <small>
@@ -768,15 +784,12 @@ function App() {
 
                       <p>
                         <b>
-                          {pending.toolName ||
-                            "Sensitive action"}
+                          {pending.toolName || "Sensitive action"}
                         </b>{" "}
                         is waiting for your review.
                       </p>
 
-                      <small>
-                        Reviewer: Srinivasan
-                      </small>
+                      <small>Reviewer: Srinivasan</small>
                     </div>
 
                     <div className="approval-actions">
@@ -822,9 +835,7 @@ function App() {
                     {quickActions.map((action) => (
                       <button
                         key={action.title}
-                        onClick={() =>
-                          submitGoal(action.prompt)
-                        }
+                        onClick={() => submitGoal(action.prompt)}
                         disabled={
                           loading || Boolean(activeRunId)
                         }
@@ -953,5 +964,3 @@ function App() {
 }
 
 export default App;
-
-
