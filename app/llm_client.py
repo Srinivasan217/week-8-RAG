@@ -37,6 +37,9 @@ def call_nvidia_with_usage(messages, temperature=0.2, max_tokens=1000):
         "messages": messages,
         "temperature": temperature,
         "max_tokens": max_tokens,
+        "chat_template_kwargs": {
+            "enable_thinking": False
+        },
     }
 
     response = httpx.post(
@@ -49,12 +52,41 @@ def call_nvidia_with_usage(messages, temperature=0.2, max_tokens=1000):
     response.raise_for_status()
 
     result = response.json()
-    content = result["choices"][0]["message"]["content"]
 
-    if not content:
-        raise ValueError("NVIDIA returned an empty response.")
+    choices = result.get("choices") or []
+
+    if not choices:
+        raise ValueError(
+            f"NVIDIA returned no choices. Response: {str(result)[:500]}"
+        )
+
+    choice = choices[0]
+    message = choice.get("message") or {}
+    content = message.get("content")
 
     usage = result.get("usage") or {}
+
+    if isinstance(content, str):
+        content = content.strip()
+
+    if not content:
+        reasoning = message.get("reasoning_content") or ""
+
+        print("\nNVIDIA DEBUG INFORMATION")
+        print("Model:", NVIDIA_MODEL)
+        print("Finish reason:", choice.get("finish_reason"))
+        print("Prompt tokens:", usage.get("prompt_tokens", 0))
+        print("Completion tokens:", usage.get("completion_tokens", 0))
+        print("Total tokens:", usage.get("total_tokens", 0))
+        print("Reasoning content length:", len(reasoning))
+        print("Message keys:", list(message.keys()))
+
+        raise ValueError(
+            "NVIDIA returned empty assistant content. "
+            f"Finish reason: {choice.get('finish_reason')}. "
+            f"Reasoning content length: {len(reasoning)}. "
+            "Check the NVIDIA model response and token limits."
+        )
 
     return {
         "content": content,
@@ -78,5 +110,5 @@ def call_nvidia(messages, temperature=0.2, max_tokens=1000):
 
 def nvidia_planner(messages):
     """Planner function compatible with run_agent()."""
-    return call_nvidia(messages)
 
+    return call_nvidia(messages)

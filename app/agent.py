@@ -55,29 +55,56 @@ def calculate_estimated_cost(input_tokens, output_tokens):
 
 
 
+
 def parse_decision(raw):
+    """Convert planner output into a validated decision dictionary."""
+
+    # Case 1: Planner already returned a dictionary.
     if isinstance(raw, dict):
         decision = raw
 
+    # Case 2: Planner returned a JSON string.
     elif isinstance(raw, str):
         raw = raw.strip()
 
+        # Remove Markdown code fences if present.
         if raw.startswith("```"):
             raw = raw.split("\n", 1)[-1].rsplit("```", 1)[0].strip()
 
-        decision = json.loads(raw)
+        print("\nRAW PLANNER RESPONSE:", repr(raw))
+
+        if not raw:
+            raise ValueError(
+                "NVIDIA returned an empty planner response. "
+                "Check the model response and token usage."
+            )
+
+        try:
+            decision = json.loads(raw)
+        except json.JSONDecodeError as exc:
+            raise ValueError(
+                f"Planner returned invalid JSON: {exc}. "
+                f"Raw response: {raw[:500]}"
+            ) from exc
 
     else:
-        raise ValueError("Planner output must be text or a dictionary.")
+        raise ValueError(
+            "Planner output must be text or a dictionary."
+        )
 
+    # Validate the final decision.
     if not isinstance(decision, dict):
         raise ValueError("Decision must be a JSON object.")
 
-    # Support NVIDIA responses that use "tool" instead of "action".
-    if "action" not in decision and "tool" in decision:
-        decision["action"] = decision["tool"]
+    # Support different tool-name fields returned by NVIDIA.
+    if "action" not in decision:
+        if "tool" in decision:
+            decision["action"] = decision["tool"]
+        elif "name" in decision:
+            decision["action"] = decision["name"]
 
     return decision
+
 
 def TOOL_SCHEMAS_NAMES():
     from tools.tool_registry import TOOL_REGISTRY

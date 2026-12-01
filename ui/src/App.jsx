@@ -2,6 +2,7 @@
 import React, { useEffect, useRef, useState } from "react";
 
 const API_URL = "http://127.0.0.1:8001";
+
 const quickActions = [
   {
     title: "Sales snapshot",
@@ -23,13 +24,49 @@ const quickActions = [
 ];
 
 const FINISHED_STATUSES = [
-  "completed", "success", "invalid_response",
+  "completed",
+  "success",
+  "invalid_response",
   "failed",
   "paused_for_approval",
   "token_budget_exceeded",
   "iteration_limit_reached",
   "blocked"
 ];
+
+// Convert backend errors into readable text.
+function getErrorMessage(detail, fallback = "Something went wrong.") {
+  if (typeof detail === "string") {
+    return detail;
+  }
+
+  if (detail && typeof detail === "object") {
+    if (typeof detail.message === "string") {
+      return detail.message;
+    }
+
+    if (typeof detail.detail === "string") {
+      return detail.detail;
+    }
+
+    try {
+      return JSON.stringify(detail);
+    } catch {
+      return fallback;
+    }
+  }
+
+  return fallback;
+}
+
+// Safely read JSON responses.
+async function readResponse(response) {
+  try {
+    return await response.json();
+  } catch {
+    return {};
+  }
+}
 
 function Icon({ name, size = 20 }) {
   const paths = {
@@ -104,7 +141,6 @@ function App() {
   const endRef = useRef(null);
   const pollTimeoutRef = useRef(null);
 
-  // Format status text.
   function formatStatus(status) {
     return (status || "unknown")
       .replaceAll("_", " ")
@@ -116,7 +152,7 @@ function App() {
     async function checkHealth() {
       try {
         const response = await fetch(`${API_URL}/health`);
-        const data = await response.json();
+        const data = await readResponse(response);
 
         setHealth(response.ok && data.status === "healthy");
       } catch {
@@ -143,10 +179,10 @@ function App() {
         throw new Error("Could not load run history.");
       }
 
-      const data = await response.json();
+      const data = await readResponse(response);
       setRuns(data.runs || []);
     } catch (error) {
-      console.error(error);
+      console.error("Run history error:", error);
     }
   }
 
@@ -174,7 +210,7 @@ function App() {
           throw new Error("Could not retrieve agent progress.");
         }
 
-        const data = await response.json();
+        const data = await readResponse(response);
         const state = data.state;
 
         if (!state || cancelled) {
@@ -277,11 +313,14 @@ function App() {
         })
       });
 
-      const data = await response.json();
+      const data = await readResponse(response);
 
       if (!response.ok) {
         throw new Error(
-          data.detail || "The agent could not start this request."
+          getErrorMessage(
+            data.detail,
+            "The agent could not start this request."
+          )
         );
       }
 
@@ -308,7 +347,10 @@ function App() {
           message.runId === temporaryId
             ? {
                 ...message,
-                text: error.message,
+                text: getErrorMessage(
+                  error.message,
+                  "The agent request failed."
+                ),
                 error: true,
                 runId: null
               }
@@ -337,11 +379,14 @@ function App() {
         }
       );
 
-      const data = await response.json();
+      const data = await readResponse(response);
 
       if (!response.ok) {
         throw new Error(
-          data.detail || "Approval could not be processed."
+          getErrorMessage(
+            data.detail,
+            "Approval could not be processed."
+          )
         );
       }
 
@@ -396,7 +441,10 @@ function App() {
         ...current,
         {
           role: "assistant",
-          text: error.message,
+          text: getErrorMessage(
+            error.message,
+            "Approval could not be processed."
+          ),
           error: true
         }
       ]);
@@ -405,17 +453,19 @@ function App() {
     }
   }
 
-  // Open and replay a previous run from history.
+  // Open a previous run from history.
   async function openRun(runId) {
     try {
       const response = await fetch(
         `${API_URL}/runs/${runId}`
       );
 
-      const data = await response.json();
+      const data = await readResponse(response);
 
       if (!response.ok) {
-        throw new Error("Could not open this run.");
+        throw new Error(
+          getErrorMessage(data.detail, "Could not open this run.")
+        );
       }
 
       const state = data.state || {};
@@ -451,7 +501,9 @@ function App() {
       setLoading(false);
       setActiveView("chat");
     } catch (error) {
-      alert(error.message);
+      alert(
+        getErrorMessage(error.message, "Could not open this run.")
+      );
     }
   }
 
@@ -624,7 +676,6 @@ function App() {
                             </span>
                           </div>
 
-                          {/* Recorded execution steps */}
                           {message.state.steps?.length > 0 && (
                             <details className="step-details" open>
                               <summary>
@@ -699,7 +750,6 @@ function App() {
                             </details>
                           )}
 
-                          {/* Approval history */}
                           {message.state.approvals?.length > 0 && (
                             <details className="step-details">
                               <summary>
@@ -735,7 +785,6 @@ function App() {
                             </details>
                           )}
 
-                          {/* Safety check history */}
                           {message.state.guard_decisions?.length > 0 && (
                             <details className="step-details">
                               <summary>
@@ -836,7 +885,7 @@ function App() {
                         key={action.title}
                         onClick={() => submitGoal(action.prompt)}
                         disabled={
-                          loading || Boolean(activeRunId)
+                          loading || Boolean(activeRunId) || Boolean(pending)
                         }
                       >
                         <span>
@@ -963,4 +1012,3 @@ function App() {
 }
 
 export default App;
-

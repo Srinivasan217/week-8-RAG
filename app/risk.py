@@ -1,3 +1,4 @@
+
 # Risk classification for agent tools
 
 RISK_LEVELS = {
@@ -6,7 +7,7 @@ RISK_LEVELS = {
     "search_kb": "READ",
     "calculate": "READ",
     "draft_email": "SEND_DELETE",
-    "update_crm": "WRITE",
+    "update_crm": "SEND_DELETE",
 }
 
 

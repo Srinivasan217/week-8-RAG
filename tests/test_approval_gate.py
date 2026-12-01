@@ -1,9 +1,4 @@
 
-import sqlite3
-from pathlib import Path
-
-import tools.crm as crm_module
-
 from app.approval_gate import execute_with_approval
 from app.approval import get_action_by_id
 
@@ -64,10 +59,7 @@ def test_send_delete_does_not_execute_tool():
     assert "not been executed" in result["observation"]
 
 
-def test_write_tool_executes_and_notifies(tmp_path, monkeypatch):
-    test_db = Path(tmp_path / "test_crm.db")
-    monkeypatch.setattr(crm_module, "DB_PATH", test_db)
-
+def test_crm_update_pauses_for_approval():
     result = execute_with_approval(
         "run_write_crm",
         "update_crm",
@@ -77,24 +69,16 @@ def test_write_tool_executes_and_notifies(tmp_path, monkeypatch):
         },
     )
 
-    assert result["status"] == "executed_and_notified"
-    assert result["risk_level"] == "WRITE"
-    assert "WRITE action" in result["notification"]
-    assert result["observation"]["status"] == "updated"
+    assert result["status"] == "paused_for_approval"
+    assert result["risk_level"] == "SEND_DELETE"
 
-    with sqlite3.connect(test_db) as conn:
-        record = conn.execute(
-            "SELECT status FROM customers WHERE customer_id = ?",
-            ("CUST001",),
-        ).fetchone()
+    action = get_action_by_id(result["action_id"])
 
-    assert record[0] == "Inactive"
+    assert action is not None
+    assert action["status"] == "pending"
 
 
-def test_write_tool_rejects_invalid_customer(tmp_path, monkeypatch):
-    test_db = Path(tmp_path / "test_crm.db")
-    monkeypatch.setattr(crm_module, "DB_PATH", test_db)
-
+def test_crm_update_does_not_execute_before_approval():
     result = execute_with_approval(
         "run_write_missing",
         "update_crm",
@@ -104,5 +88,10 @@ def test_write_tool_rejects_invalid_customer(tmp_path, monkeypatch):
         },
     )
 
-    assert result["status"] == "executed_and_notified"
-    assert "error" in result["observation"]
+    assert result["status"] == "paused_for_approval"
+    assert result["risk_level"] == "SEND_DELETE"
+
+    action = get_action_by_id(result["action_id"])
+
+    assert action is not None
+    assert action["status"] == "pending"

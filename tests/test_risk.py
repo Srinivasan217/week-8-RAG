@@ -17,9 +17,8 @@ def test_email_is_high_risk():
     assert get_risk_level("draft_email") == "SEND_DELETE"
 
 
-def test_crm_update_is_write():
-    assert get_risk_level("update_crm") == "WRITE"
-
+def test_crm_update_requires_approval():
+    assert get_risk_level("update_crm") == "SEND_DELETE"
 
 def test_unknown_tool_risk():
     assert get_risk_level("unknown_tool") == "UNKNOWN"

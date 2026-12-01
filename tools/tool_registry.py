@@ -3,6 +3,7 @@ import ast
 import operator
 import sqlite3
 from pathlib import Path
+
 from tools.crm import update_crm
 from app.guards import contains_prompt_injection
 from app.audit import log_guard_decision
@@ -26,45 +27,87 @@ def initialize_sales_db():
             )
         """)
 
-        sample_data = [
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS regional_sales (
+                region TEXT PRIMARY KEY,
+                amount REAL NOT NULL
+            )
+        """)
+
+        monthly_data = [
             ("January", 420000),
             ("February", 450000),
             ("March", 482000),
             ("April", 510000),
         ]
 
+        regional_data = [
+            ("Bangalore", 150000),
+            ("Chennai", 190000),
+            ("Delhi", 160000),
+            ("Mumbai", 120000),
+        ]
+
         conn.executemany(
             "INSERT OR IGNORE INTO sales (month, amount) VALUES (?, ?)",
-            sample_data
+            monthly_data
+        )
+
+        conn.executemany(
+            "INSERT OR IGNORE INTO regional_sales (region, amount) VALUES (?, ?)",
+            regional_data
         )
 
 
 # ---------------------------
-# 2. Query sales (READ)
+# 2. Query monthly sales (READ)
 # ---------------------------
 def query_sales(month: str):
     initialize_sales_db()
 
     with sqlite3.connect(DB_PATH) as conn:
-        cursor = conn.execute(
-            "SELECT amount FROM sales WHERE month = ?",
-            (month.capitalize(),)
-        )
-        result = cursor.fetchone()
+        result = conn.execute(
+            "SELECT amount FROM sales WHERE LOWER(month) = LOWER(?)",
+            (month.strip(),)
+        ).fetchone()
 
     if result is None:
         return {"error": f"No sales data found for {month}"}
 
-    return {"month": month.capitalize(), "sales": result[0]}
-
-
-
+    return {
+        "month": month.capitalize(),
+        "sales": result[0]
+    }
 
 
 # ---------------------------
-# 3. Search knowledge base
+# 3. Query regional sales (READ)
 # ---------------------------
+def query_sales_by_region(region: str):
+    initialize_sales_db()
 
+    with sqlite3.connect(DB_PATH) as conn:
+        result = conn.execute(
+            """
+            SELECT region, amount
+            FROM regional_sales
+            WHERE LOWER(region) = LOWER(?)
+            """,
+            (region.strip(),)
+        ).fetchone()
+
+    if result is None:
+        return {"error": f"No regional sales data found for {region}"}
+
+    return {
+        "region": result[0],
+        "sales": result[1]
+    }
+
+
+# ---------------------------
+# 4. Search knowledge base
+# ---------------------------
 KNOWLEDGE_BASE = [
     "Annual leave allowance is 20 days.",
     "Sick leave allowance is 10 days.",
@@ -106,7 +149,7 @@ def search_kb(query: str):
 
 
 # ---------------------------
-# 4. Safe calculator
+# 5. Safe calculator
 # ---------------------------
 _ALLOWED_OPERATORS = {
     ast.Add: operator.add,
@@ -135,7 +178,6 @@ def _safe_math(node):
         left = _safe_math(node.left)
         right = _safe_math(node.right)
 
-        # Prevent excessive exponentiation
         if isinstance(node.op, ast.Pow) and abs(right) > 10:
             raise ValueError("Exponent too large.")
 
@@ -160,14 +202,18 @@ def calculate(expression: str):
     try:
         tree = ast.parse(expression, mode="eval")
         result = _safe_math(tree)
-        return {"expression": expression, "result": result}
+
+        return {
+            "expression": expression,
+            "result": result
+        }
 
     except Exception as exc:
         return {"error": str(exc)}
 
 
 # ---------------------------
-# 5. Draft email (MOCK)
+# 6. Draft email (MOCK)
 # ---------------------------
 def draft_email(to: str, subject: str, body: str):
     return {
@@ -180,7 +226,7 @@ def draft_email(to: str, subject: str, body: str):
 
 
 # ---------------------------
-# 6. JSON tool schemas
+# 7. JSON tool schemas
 # ---------------------------
 TOOL_SCHEMAS = [
     {
@@ -195,6 +241,21 @@ TOOL_SCHEMAS = [
                 }
             },
             "required": ["month"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "query_sales_by_region",
+        "description": "Read sales data for a specified region.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "region": {
+                    "type": "string",
+                    "description": "Region name, for example Chennai."
+                }
+            },
+            "required": ["region"],
             "additionalProperties": False,
         },
     },
@@ -236,19 +297,32 @@ TOOL_SCHEMAS = [
             "additionalProperties": False,
         },
     },
-        {
+    {
         "name": "update_crm",
-        "description": "Update a customer's status in the CRM. Requires WRITE authorization.",
+        "description": (
+            "Save a follow-up note to a customer CRM record, "
+            "and optionally update the customer's status. "
+            "Accepts customer IDs with or without a hyphen. "
+            "Requires approval before execution."
+        ),
         "parameters": {
             "type": "object",
             "properties": {
-                "customer_id": {"type": "string"},
+                "customer_id": {
+                    "type": "string",
+                    "description": "Customer ID, for example CUST-001."
+                },
+                "note": {
+                    "type": "string",
+                    "description": "Follow-up note to save in the CRM."
+                },
                 "status": {
                     "type": "string",
-                    "enum": ["Active", "Inactive"]
+                    "enum": ["Active", "Inactive"],
+                    "description": "Optional new customer status."
                 }
             },
-            "required": ["customer_id", "status"],
+            "required": ["customer_id"],
             "additionalProperties": False,
         },
     },
@@ -256,10 +330,11 @@ TOOL_SCHEMAS = [
 
 
 # ---------------------------
-# 7. Tool registry
+# 8. Tool registry
 # ---------------------------
 TOOL_REGISTRY = {
     "query_sales": query_sales,
+    "query_sales_by_region": query_sales_by_region,
     "search_kb": search_kb,
     "calculate": calculate,
     "draft_email": draft_email,
@@ -267,6 +342,9 @@ TOOL_REGISTRY = {
 }
 
 
+# ---------------------------
+# 9. Execute registered tools
+# ---------------------------
 def execute_tool(tool_name: str, arguments: dict):
     if tool_name not in TOOL_REGISTRY:
         return {"error": f"Unknown tool: {tool_name}"}
@@ -276,59 +354,3 @@ def execute_tool(tool_name: str, arguments: dict):
 
     except Exception as exc:
         return {"error": str(exc)}
-
-# Regional sales demonstration data
-def query_sales_by_region():
-    initialize_sales_db()
-
-    with sqlite3.connect(DB_PATH) as conn:
-        conn.execute("""
-            CREATE TABLE IF NOT EXISTS regional_sales (
-                region TEXT PRIMARY KEY,
-                amount REAL NOT NULL
-            )
-        """)
-
-        sample_data = [
-            ("Bangalore", 150000),
-            ("Chennai", 190000),
-            ("Delhi", 160000),
-            ("Mumbai", 120000),
-        ]
-
-        conn.executemany(
-            "INSERT OR IGNORE INTO regional_sales (region, amount) VALUES (?, ?)",
-            sample_data
-        )
-
-        records = conn.execute(
-            "SELECT region, amount FROM regional_sales ORDER BY region"
-        ).fetchall()
-
-    regions = [
-        {"region": region, "sales": amount}
-        for region, amount in records
-    ]
-
-    return {
-        "data_type": "sample demonstration data",
-        "regions": regions,
-        "total_sales": sum(item["sales"] for item in regions),
-        "currency": "INR",
-    }
-
-
-# Register regional sales tool
-TOOL_SCHEMAS.append({
-    "name": "query_sales_by_region",
-    "description": "Get regional sales totals from sample demonstration data. Do not present sample figures as actual company sales.",
-    "parameters": {
-        "type": "object",
-        "properties": {},
-        "required": [],
-        "additionalProperties": False,
-    },
-})
-
-TOOL_REGISTRY["query_sales_by_region"] = query_sales_by_region
-
